@@ -2,13 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Call Break Pro</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>CallBreaker Pro</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body {
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  </style>
 </head>
 <body class="bg-slate-950 text-slate-100">
   <div id="root"></div>
@@ -16,7 +22,6 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo } = React;
 
-    // Lightweight Lucide Icon helper for standalone browser/APK builds
     const Icon = ({ name, className = "w-4 h-4" }) => {
       const ref = React.useRef(null);
       useEffect(() => {
@@ -28,9 +33,12 @@
       return <span ref={ref} className="inline-flex items-center justify-center shrink-0" />;
     };
 
+    const Menu = (p) => <Icon name="menu" {...p} />;
+    const X = (p) => <Icon name="x" {...p} />;
     const Trophy = (p) => <Icon name="trophy" {...p} />;
     const RotateCcw = (p) => <Icon name="rotate-ccw" {...p} />;
     const HelpCircle = (p) => <Icon name="help-circle" {...p} />;
+    const History = (p) => <Icon name="history" {...p} />;
     const AlertTriangle = (p) => <Icon name="alert-triangle" {...p} />;
     const CheckCircle2 = (p) => <Icon name="check-circle-2" {...p} />;
     const ChevronRight = (p) => <Icon name="chevron-right" {...p} />;
@@ -43,6 +51,7 @@
     const Edit3 = (p) => <Icon name="edit-3" {...p} />;
     const Trash2 = (p) => <Icon name="trash-2" {...p} />;
     const Crown = (p) => <Icon name="crown" {...p} />;
+    const Calendar = (p) => <Icon name="calendar" {...p} />;
 
     function App() {
       const [players, setPlayers] = useState(['Player 1', 'Player 2', 'Player 3', 'Player 4']);
@@ -61,8 +70,14 @@
       ]);
       const [pendingWon, setPendingWon] = useState([0, 0, 0, 0]);
 
+      // Match History State
+      const [matchHistory, setMatchHistory] = useState([]);
+
+      // Navigation & Modals
+      const [isDrawerOpen, setIsDrawerOpen] = useState(false);
       const [editingRoundIndex, setEditingRoundIndex] = useState(null);
       const [showRulesModal, setShowRulesModal] = useState(false);
+      const [showHistoryModal, setShowHistoryModal] = useState(false);
       const [showSettingsModal, setShowSettingsModal] = useState(false);
       const [tempPlayerNames, setTempPlayerNames] = useState(['Player 1', 'Player 2', 'Player 3', 'Player 4']);
       const [customMaxRounds, setCustomMaxRounds] = useState(5);
@@ -108,6 +123,7 @@
         } catch (e) {}
       };
 
+      // Load saved active match + history
       useEffect(() => {
         try {
           const saved = localStorage.getItem('callbreak_pro_v2');
@@ -121,11 +137,16 @@
             if (parsed.currentStep) setCurrentStep(parsed.currentStep);
             if (parsed.minNormalCall) setMinNormalCall(parsed.minNormalCall);
           }
+          const savedHistory = localStorage.getItem('callbreak_pro_history_v1');
+          if (savedHistory) {
+            setMatchHistory(JSON.parse(savedHistory));
+          }
         } catch (e) {
           console.error(e);
         }
       }, []);
 
+      // Save active match
       useEffect(() => {
         try {
           localStorage.setItem(
@@ -144,6 +165,15 @@
           console.error(e);
         }
       }, [players, maxRounds, rounds, dealerIndex, pendingBids, currentStep, minNormalCall]);
+
+      // Save history
+      useEffect(() => {
+        try {
+          localStorage.setItem('callbreak_pro_history_v1', JSON.stringify(matchHistory));
+        } catch (e) {
+          console.error(e);
+        }
+      }, [matchHistory]);
 
       const calculateScore = (call, won, isBlind) => {
         const c = Number(call);
@@ -234,6 +264,38 @@
       const totalWon = pendingWon.reduce((sum, w) => sum + Number(w || 0), 0);
       const isTricksSumValid = totalWon === 13;
 
+      const archiveCurrentMatch = (currentRounds) => {
+        if (!currentRounds || currentRounds.length === 0) return;
+
+        const totals = [0, 0, 0, 0];
+        currentRounds.forEach((r) => {
+          r.playerScores.forEach((ps, idx) => {
+            totals[idx] = Number((totals[idx] + ps.score).toFixed(1));
+          });
+        });
+
+        const standings = players
+          .map((name, idx) => ({ name, score: totals[idx] }))
+          .sort((a, b) => b.score - a.score);
+
+        const record = {
+          id: Date.now(),
+          date: new Date().toLocaleDateString('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          }),
+          totalRounds: currentRounds.length,
+          winner: standings[0],
+          standings,
+          rounds: currentRounds
+        };
+
+        setMatchHistory((prev) => [record, ...prev]);
+      };
+
       const handleToggleBlind = (pIdx) => {
         playSound('click');
         setPendingBids((prev) => {
@@ -304,7 +366,8 @@
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         };
 
-        setRounds([...rounds, newRound]);
+        const updatedRounds = [...rounds, newRound];
+        setRounds(updatedRounds);
         setDealerIndex((prev) => (prev + 1) % 4);
         setPendingBids([
           { call: minNormalCall, isBlind: false },
@@ -316,9 +379,14 @@
         setCurrentStep('bid');
       };
 
-      const handleResetGame = () => {
-        if (rounds.length > 0 && !window.confirm("Start a brand new game? All current scores and rounds will be reset.")) {
-          return;
+      const handleResetGame = (skipConfirm = false) => {
+        if (!skipConfirm && rounds.length > 0) {
+          if (!window.confirm("Start a new match? Your current match will be saved to History.")) {
+            return;
+          }
+        }
+        if (rounds.length > 0) {
+          archiveCurrentMatch(rounds);
         }
         playSound('click');
         setRounds([]);
@@ -331,6 +399,7 @@
         ]);
         setPendingWon([0, 0, 0, 0]);
         setCurrentStep('bid');
+        setIsDrawerOpen(false);
       };
 
       const handleDeleteRound = (index) => {
@@ -350,125 +419,181 @@
         setEditingRoundIndex(null);
       };
 
+      const handleDeleteHistoryItem = (id) => {
+        playSound('click');
+        setMatchHistory((prev) => prev.filter((m) => m.id !== id));
+      };
+
       const isGameOver = rounds.length >= maxRounds;
 
       return (
         <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-emerald-950/40 text-slate-100 flex flex-col font-sans selection:bg-emerald-500 selection:text-white pb-14">
-          <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-emerald-900/40 px-4 py-3 sm:px-6 shadow-md">
+          
+          {/* CLEAN COMPACT TOP HEADER */}
+          <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-emerald-900/40 px-4 py-3 shadow-md">
             <div className="max-w-6xl mx-auto flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950 ring-1 ring-emerald-400/40">
-                  <span className="text-xl font-black text-white">♠</span>
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-md ring-1 ring-emerald-400/40">
+                  <span className="text-lg font-black text-white">♠</span>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-lg sm:text-xl font-bold bg-gradient-to-r from-emerald-400 via-teal-200 to-emerald-100 bg-clip-text text-transparent">
-                      Call Break Pro
-                    </h1>
-                    <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                      Blind & Overtrick Rules
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 hidden sm:block">
-                    Min Call: <strong className="text-slate-300">2</strong> • Blind: <strong className="text-amber-300">Min 5 (2× or -5)</strong> • Overtrick: <strong className="text-rose-400">&gt; Call + 2 = -Call</strong>
-                  </p>
-                </div>
+                <h1 className="text-lg sm:text-xl font-extrabold tracking-tight bg-gradient-to-r from-emerald-400 via-teal-200 to-white bg-clip-text text-transparent">
+                  CallBreaker Pro
+                </h1>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <button
-                  onClick={() => {
-                    setSoundEnabled(!soundEnabled);
-                    playSound('click');
-                  }}
-                  className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition"
-                  title={soundEnabled ? "Mute SFX" : "Enable SFX"}
-                >
-                  {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
-                </button>
-                <button
-                  onClick={() => {
-                    playSound('click');
-                    setShowRulesModal(true);
-                  }}
-                  className="p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1.5 text-xs font-semibold transition"
-                >
-                  <HelpCircle className="w-4 h-4 text-teal-400" />
-                  <span className="hidden md:inline">Rules</span>
-                </button>
-                <button
-                  onClick={() => {
-                    playSound('click');
-                    setTempPlayerNames([...players]);
-                    setCustomMaxRounds(maxRounds);
-                    setShowSettingsModal(true);
-                  }}
-                  className="p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1.5 text-xs font-semibold transition"
-                >
-                  <Settings className="w-4 h-4 text-emerald-400" />
-                  <span className="hidden md:inline">Settings</span>
-                </button>
-                <button
-                  onClick={handleResetGame}
-                  className="p-2 sm:px-3 sm:py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/40 flex items-center gap-1.5 text-xs font-semibold transition"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span className="hidden md:inline">New Match</span>
-                </button>
-              </div>
+              <button
+                onClick={() => {
+                  playSound('click');
+                  setIsDrawerOpen(true);
+                }}
+                aria-label="Open Menu"
+                className="p-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition active:scale-95"
+              >
+                <Menu className="w-5 h-5 text-emerald-400" />
+              </button>
             </div>
           </header>
 
-          <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-6 flex-1">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-              <div className="bg-slate-900/70 border border-emerald-500/20 rounded-xl p-2.5 flex items-center gap-2.5">
-                <span className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold text-xs shrink-0 border border-emerald-500/30">
-                  ≥2
-                </span>
-                <div>
-                  <p className="font-semibold text-slate-200">Normal Call Range</p>
-                  <p className="text-slate-400 text-[11px]">Minimum bid is 2 tricks (up to 13)</p>
-                </div>
-              </div>
+          {/* THREE-LINE SLIDE-OVER MENU DRAWER */}
+          {isDrawerOpen && (
+            <div className="fixed inset-0 z-50 flex justify-end">
+              <div
+                className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+                onClick={() => setIsDrawerOpen(false)}
+              />
+              <aside className="relative w-72 max-w-[82vw] bg-slate-900 border-l border-slate-800 h-full shadow-2xl flex flex-col justify-between p-5 z-10">
+                <div className="space-y-6">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <span className="text-emerald-400 font-black text-lg">♠</span>
+                      <span className="font-bold text-white text-base">CallBreaker Pro</span>
+                    </div>
+                    <button
+                      onClick={() => setIsDrawerOpen(false)}
+                      className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
 
-              <div className="bg-slate-900/70 border border-amber-500/30 rounded-xl p-2.5 flex items-center gap-2.5">
-                <span className="h-7 w-7 rounded-lg bg-amber-500/10 text-amber-300 flex items-center justify-center font-bold text-xs shrink-0 border border-amber-500/30">
-                  <EyeOff className="w-4 h-4" />
-                </span>
-                <div>
-                  <p className="font-semibold text-amber-200">Blind Bid System (Min 5)</p>
-                  <p className="text-slate-400 text-[11px]">Double points if won; <strong>-5 pts</strong> if failed</p>
-                </div>
-              </div>
+                  <nav className="space-y-2">
+                    <button
+                      onClick={() => {
+                        playSound('click');
+                        setIsDrawerOpen(false);
+                        setShowRulesModal(true);
+                      }}
+                      className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-950/70 hover:bg-slate-800 border border-slate-800/80 text-left transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <HelpCircle className="w-4 h-4 text-teal-400" />
+                        <div>
+                          <div className="text-sm font-bold text-slate-100">Game Rules</div>
+                          <div className="text-[11px] text-slate-400">Normal, Blind & Overtrick</div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-500" />
+                    </button>
 
-              <div className="bg-slate-900/70 border border-rose-500/30 rounded-xl p-2.5 flex items-center gap-2.5">
-                <span className="h-7 w-7 rounded-lg bg-rose-500/10 text-rose-400 flex items-center justify-center font-bold text-xs shrink-0 border border-rose-500/30">
-                  <ShieldAlert className="w-4 h-4" />
-                </span>
-                <div>
-                  <p className="font-semibold text-rose-200">Overtrick Penalty</p>
-                  <p className="text-slate-400 text-[11px]">Obtained &gt; Call + 2 becomes negative (-Call)</p>
+                    <button
+                      onClick={() => {
+                        playSound('click');
+                        setIsDrawerOpen(false);
+                        setShowHistoryModal(true);
+                      }}
+                      className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-950/70 hover:bg-slate-800 border border-slate-800/80 text-left transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <History className="w-4 h-4 text-amber-400" />
+                        <div>
+                          <div className="text-sm font-bold text-slate-100">Match History</div>
+                          <div className="text-[11px] text-slate-400">
+                            {matchHistory.length} {matchHistory.length === 1 ? 'past game' : 'past games'} saved
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-500" />
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        playSound('click');
+                        setIsDrawerOpen(false);
+                        setTempPlayerNames([...players]);
+                        setCustomMaxRounds(maxRounds);
+                        setShowSettingsModal(true);
+                      }}
+                      className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-950/70 hover:bg-slate-800 border border-slate-800/80 text-left transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        <Settings className="w-4 h-4 text-emerald-400" />
+                        <div>
+                          <div className="text-sm font-bold text-slate-100">Match Settings</div>
+                          <div className="text-[11px] text-slate-400">Players, rounds & min bid</div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-500" />
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setSoundEnabled(!soundEnabled);
+                        playSound('click');
+                      }}
+                      className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-950/70 hover:bg-slate-800 border border-slate-800/80 text-left transition"
+                    >
+                      <div className="flex items-center gap-3">
+                        {soundEnabled ? (
+                          <Volume2 className="w-4 h-4 text-emerald-400" />
+                        ) : (
+                          <VolumeX className="w-4 h-4 text-slate-500" />
+                        )}
+                        <div>
+                          <div className="text-sm font-bold text-slate-100">Sound Effects</div>
+                          <div className="text-[11px] text-slate-400">{soundEnabled ? 'Enabled' : 'Muted'}</div>
+                        </div>
+                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${soundEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
+                        {soundEnabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  </nav>
                 </div>
-              </div>
+
+                <div className="pt-4 border-t border-slate-800">
+                  <button
+                    onClick={() => handleResetGame(false)}
+                    className="w-full py-2.5 px-4 rounded-xl bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 border border-rose-800/50 flex items-center justify-center gap-2 text-xs font-bold transition"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    Save & Start New Match
+                  </button>
+                </div>
+              </aside>
             </div>
+          )}
 
+          {/* MAIN WORKSPACE (Decluttered - directly starts with Standings & Active Round) */}
+          <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 space-y-5 flex-1">
+            
+            {/* Live Podium / Leaderboard */}
             <section>
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center justify-between mb-2.5">
                 <div className="flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-400" />
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Match Standings (Round {rounds.length} / {maxRounds})
+                    Round {rounds.length} / {maxRounds}
                   </h2>
                 </div>
                 <div className="text-xs text-slate-400 flex items-center gap-1.5">
-                  <span>Current Dealer:</span>
+                  <span>Dealer:</span>
                   <span className="font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-700/50 px-2 py-0.5 rounded-full">
                     👑 {players[dealerIndex]}
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                 {leaderboard.map((item, rank) => {
                   const rankStyles = [
                     'from-amber-500/25 via-amber-900/10 to-slate-900 border-amber-500/50 text-amber-300 ring-1 ring-amber-500/20',
@@ -482,13 +607,13 @@
                   return (
                     <div
                       key={item.index}
-                      className={`relative p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b ${rankStyles[rank]} border backdrop-blur-sm transition-all hover:scale-[1.01]`}
+                      className={`relative p-3 sm:p-4 rounded-2xl bg-gradient-to-b ${rankStyles[rank]} border backdrop-blur-sm transition-all`}
                     >
                       <div className="flex items-start justify-between">
                         <div>
                           <div className="flex items-center gap-1.5">
                             <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-700">
-                              {rank === 0 ? '👑 1st Place' : rank === 1 ? '2nd' : rank === 2 ? '3rd' : '4th'}
+                              {rank === 0 ? '👑 1st' : rank === 1 ? '2nd' : rank === 2 ? '3rd' : '4th'}
                             </span>
                             {item.index === dealerIndex && (
                               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
@@ -496,22 +621,22 @@
                               </span>
                             )}
                           </div>
-                          <h3 className="font-bold text-base sm:text-lg text-white mt-1.5 truncate max-w-[125px]">
+                          <h3 className="font-bold text-sm sm:text-base text-white mt-1.5 truncate max-w-[120px]">
                             {item.name}
                           </h3>
                         </div>
-                        {isFirst && <Crown className="w-5 h-5 text-amber-400 shrink-0" />}
+                        {isFirst && <Crown className="w-4 h-4 text-amber-400 shrink-0" />}
                       </div>
 
-                      <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex items-baseline justify-between">
+                      <div className="mt-2.5 pt-2 border-t border-slate-800/80 flex items-baseline justify-between">
                         <div className="flex flex-col text-[10px] text-slate-400">
                           <span>Score</span>
                           {item.blindWins > 0 && (
-                            <span className="text-amber-400 font-medium">⚡ {item.blindWins} Blind 2x</span>
+                            <span className="text-amber-400 font-medium">⚡ {item.blindWins} Blind</span>
                           )}
                         </div>
                         <span
-                          className={`text-2xl font-black font-mono tracking-tight ${
+                          className={`text-xl sm:text-2xl font-black font-mono tracking-tight ${
                             item.total >= 0 ? 'text-emerald-400' : 'text-rose-400'
                           }`}
                         >
@@ -524,11 +649,12 @@
               </div>
             </section>
 
+            {/* Active Round Controller */}
             {!isGameOver ? (
               <section className="bg-slate-900/90 border border-emerald-800/40 rounded-2xl p-4 sm:p-6 shadow-xl relative overflow-hidden backdrop-blur-sm">
-                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-500" />
+                <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-500" />
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-800">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-800">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
@@ -539,12 +665,8 @@
                         Dealer: <strong className="text-emerald-300">{players[dealerIndex]}</strong>
                       </span>
                     </div>
-                    <h2 className="text-lg font-bold text-white flex items-center gap-2 mt-0.5">
-                      {currentStep === 'bid' ? (
-                        <>Step 1: Declare Bids (Normal or Blind)</>
-                      ) : (
-                        <>Step 2: Enter Tricks Won (Obtained)</>
-                      )}
+                    <h2 className="text-base sm:text-lg font-bold text-white mt-0.5">
+                      {currentStep === 'bid' ? 'Step 1: Declare Bids' : 'Step 2: Enter Tricks Won'}
                     </h2>
                   </div>
 
@@ -560,7 +682,7 @@
                           : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
                       }`}
                     >
-                      1. Call Declaration ({totalCalls} bids)
+                      1. Calls ({totalCalls})
                     </button>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
                     <button
@@ -573,14 +695,14 @@
                           : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
                       }`}
                     >
-                      2. Tricks Won ({totalWon}/13)
+                      2. Won ({totalWon}/13)
                     </button>
                   </div>
                 </div>
 
                 {currentStep === 'bid' && (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       {players.map((pName, pIdx) => {
                         const bid = pendingBids[pIdx];
                         const isDealer = pIdx === dealerIndex;
@@ -588,19 +710,19 @@
                         return (
                           <div
                             key={pIdx}
-                            className={`bg-slate-950/80 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
+                            className={`bg-slate-950/80 border rounded-2xl p-3.5 flex flex-col justify-between transition-all ${
                               bid.isBlind 
                                 ? 'border-amber-500/60 ring-1 ring-amber-500/20 bg-amber-950/10' 
                                 : 'border-slate-800 hover:border-slate-700'
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-1 mb-3">
+                            <div className="flex items-start justify-between gap-1 mb-2.5">
                               <div className="truncate">
                                 <span className="font-bold text-slate-200 text-sm block truncate">
                                   {pName}
                                 </span>
                                 {isDealer && (
-                                  <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                                  <span className="text-[10px] text-emerald-400 font-semibold">
                                     👑 Dealer
                                   </span>
                                 )}
@@ -609,19 +731,19 @@
                               <button
                                 type="button"
                                 onClick={() => handleToggleBlind(pIdx)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border ${
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1 border ${
                                   bid.isBlind
-                                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm shadow-amber-500/30'
+                                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
                                     : 'bg-slate-800 hover:bg-slate-700 text-slate-400 border-slate-700 hover:text-slate-200'
                                 }`}
                               >
                                 <EyeOff className="w-3.5 h-3.5" />
-                                {bid.isBlind ? 'BLIND (Min 5)' : 'Blind?'}
+                                {bid.isBlind ? 'BLIND (5+)' : 'Blind?'}
                               </button>
                             </div>
 
                             <div>
-                              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+                              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
                                 <span>Call (Bid)</span>
                                 <span className="font-mono text-slate-300">
                                   {bid.isBlind ? 'Min: 5' : `Min: ${minNormalCall}`}
@@ -633,7 +755,7 @@
                                   type="button"
                                   onClick={() => handleCallChange(pIdx, -1)}
                                   disabled={bid.call <= (bid.isBlind ? 5 : minNormalCall)}
-                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 font-black text-slate-200 transition"
                                 >
                                   -
                                 </button>
@@ -651,25 +773,24 @@
                                   type="button"
                                   onClick={() => handleCallChange(pIdx, 1)}
                                   disabled={bid.call >= 13}
-                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 font-black text-slate-200 transition"
                                 >
                                   +
                                 </button>
                               </div>
                             </div>
 
-                            <div className="mt-3 text-[11px] text-slate-400 bg-slate-900/60 rounded-lg p-1.5 text-center border border-slate-800/60">
-                              Safe window: <strong className="text-slate-300">{bid.call} to {bid.call + 2}</strong>
-                              <span className="text-[10px] text-rose-400 block mt-0.5">&gt; {bid.call + 2} tricks = Penalty</span>
+                            <div className="mt-2.5 text-[11px] text-slate-400 bg-slate-900/60 rounded-lg p-1.5 text-center border border-slate-800/60">
+                              Safe: <strong className="text-slate-300">{bid.call}–{bid.call + 2}</strong> • <span className="text-rose-400">&gt;{bid.call + 2} = OT!</span>
                             </div>
                           </div>
                         );
                       })}
                     </div>
 
-                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
                       <div className="text-xs text-slate-400">
-                        Total Calls: <strong className="text-white font-mono text-sm">{totalCalls}</strong> tricks bid across the table.
+                        Total Calls: <strong className="text-white font-mono text-sm">{totalCalls}</strong> tricks
                       </div>
                       <button
                         onClick={handleLockBids}
@@ -683,7 +804,7 @@
 
                 {currentStep === 'result' && (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       {players.map((pName, pIdx) => {
                         const bid = pendingBids[pIdx];
                         const won = pendingWon[pIdx];
@@ -692,7 +813,7 @@
                         return (
                           <div
                             key={pIdx}
-                            className={`bg-slate-950/80 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
+                            className={`bg-slate-950/80 border rounded-2xl p-3.5 flex flex-col justify-between transition-all ${
                               preview.status === 'blind_success'
                                 ? 'border-amber-500/60 bg-amber-950/20'
                                 : preview.status === 'overtrick_fail'
@@ -709,12 +830,12 @@
                                   ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                                   : 'bg-slate-800 text-slate-300 border-slate-700'
                               }`}>
-                                {bid.isBlind ? `Blind Call: ${bid.call}` : `Call: ${bid.call}`}
+                                {bid.isBlind ? `Blind: ${bid.call}` : `Call: ${bid.call}`}
                               </span>
                             </div>
 
                             <div>
-                              <label className="text-[11px] text-slate-400 mb-1 block">Tricks Won (Obtained)</label>
+                              <label className="text-[11px] text-slate-400 mb-1 block">Tricks Won</label>
                               <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-1">
                                 <button
                                   type="button"
@@ -727,7 +848,7 @@
                                     });
                                   }}
                                   disabled={won <= 0}
-                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 font-black text-slate-200 transition"
                                 >
                                   -
                                 </button>
@@ -745,16 +866,16 @@
                                     });
                                   }}
                                   disabled={won >= 13}
-                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 font-black text-slate-200 transition"
                                 >
                                   +
                                 </button>
                               </div>
                             </div>
 
-                            <div className="mt-3 pt-2.5 border-t border-slate-800/80">
+                            <div className="mt-2.5 pt-2 border-t border-slate-800/80">
                               <div className="flex items-center justify-between">
-                                <span className="text-[11px] text-slate-400 font-medium">Round Score:</span>
+                                <span className="text-[11px] text-slate-400">Round Score:</span>
                                 <span
                                   className={`text-base font-black font-mono ${
                                     preview.score >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -763,7 +884,7 @@
                                   {preview.score > 0 ? `+${preview.score}` : preview.score}
                                 </span>
                               </div>
-                              <div className="mt-1 flex items-center justify-center">
+                              <div className="mt-1">
                                 <span
                                   className={`text-[10px] font-bold px-2 py-0.5 rounded-md text-center block w-full truncate ${
                                     preview.status === 'blind_success'
@@ -801,7 +922,7 @@
                           Total tricks: <strong className={isTricksSumValid ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>{totalWon} / 13</strong>
                           {!isTricksSumValid && (
                             <span className="text-amber-300 ml-1.5 font-medium">
-                              ({13 - totalWon > 0 ? `need ${13 - totalWon} more` : `${totalWon - 13} extra tricks`})
+                              ({13 - totalWon > 0 ? `need ${13 - totalWon} more` : `${totalWon - 13} extra`})
                             </span>
                           )}
                         </div>
@@ -814,11 +935,11 @@
                         }}
                         className="text-xs text-slate-400 hover:text-slate-200 underline"
                       >
-                        Adjust Bids / Blind calls
+                        Adjust Bids
                       </button>
                     </div>
 
-                    <div className="flex items-center justify-end gap-2.5 pt-2">
+                    <div className="flex items-center justify-end gap-2.5 pt-1">
                       <button
                         onClick={() => {
                           playSound('click');
@@ -826,20 +947,21 @@
                         }}
                         className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition"
                       >
-                        Back to Bids
+                        Back
                       </button>
                       <button
                         onClick={handleCompleteRound}
                         className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition"
                       >
-                        Save Round {rounds.length + 1} Result
+                        Save Round {rounds.length + 1}
                       </button>
                     </div>
                   </div>
                 )}
               </section>
             ) : (
-              <div className="bg-gradient-to-r from-emerald-950/80 via-slate-900 to-amber-950/80 border border-emerald-500/40 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-2xl">
+              /* Match Completed Banner */
+              <div className="bg-gradient-to-r from-emerald-950/80 via-slate-900 to-amber-950/80 border border-emerald-500/40 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
                 <Trophy className="w-12 h-12 text-amber-400 mx-auto animate-bounce" />
                 <h2 className="text-2xl font-black text-white">Match Finished!</h2>
                 <p className="text-slate-300 text-sm max-w-md mx-auto">
@@ -848,10 +970,10 @@
                 </p>
                 <div className="pt-2 flex flex-wrap justify-center gap-3">
                   <button
-                    onClick={handleResetGame}
-                    className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-950"
+                    onClick={() => handleResetGame(true)}
+                    className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg"
                   >
-                    Start New Match
+                    Save to History & Start New Match
                   </button>
                   <button
                     onClick={() => {
@@ -860,26 +982,27 @@
                     }}
                     className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition border border-slate-700"
                   >
-                    Add 2 Extra Rounds
+                    +2 Extra Rounds
                   </button>
                 </div>
               </div>
             )}
 
+            {/* Round-by-Round Scoreboard Table */}
             <section className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-xl backdrop-blur-sm">
               <div className="p-4 border-b border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-emerald-400" />
-                  <h3 className="font-bold text-slate-200 text-sm">Official Match Ledger</h3>
+                  <h3 className="font-bold text-slate-200 text-sm">Match Ledger</h3>
                 </div>
                 <span className="text-xs text-slate-400 font-mono">
-                  {rounds.length} / {maxRounds} Rounds Recorded
+                  {rounds.length} / {maxRounds} Rounds
                 </span>
               </div>
 
               {rounds.length === 0 ? (
-                <div className="p-10 text-center text-slate-500 text-sm">
-                  No rounds recorded yet. Set bids above and tap "Lock Calls" to begin!
+                <div className="p-8 text-center text-slate-500 text-xs sm:text-sm">
+                  No rounds recorded yet. Set bids above and tap "Lock Calls" to start!
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -920,7 +1043,7 @@
                                     <div className="text-xs font-mono text-slate-400">
                                       <span className="text-slate-300 font-semibold">
                                         {scoreObj.call}
-                                        {scoreObj.isBlind && <span className="text-amber-400 ml-0.5" title="Blind Call">⚡B</span>}
+                                        {scoreObj.isBlind && <span className="text-amber-400 ml-0.5">⚡B</span>}
                                       </span>
                                       {' / '}
                                       <span className="text-teal-300 font-bold">{scoreObj.won}</span>
@@ -965,14 +1088,12 @@
                                     setEditingRoundIndex(rIdx);
                                   }}
                                   className="p-1 hover:bg-slate-700 rounded text-slate-400 hover:text-slate-200 transition"
-                                  title="Edit round"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   onClick={() => handleDeleteRound(rIdx)}
                                   className="p-1 hover:bg-rose-950 rounded text-rose-400 hover:text-rose-200 transition"
-                                  title="Delete round"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -985,7 +1106,7 @@
                     <tfoot>
                       <tr className="bg-slate-950 border-t-2 border-slate-800 font-bold">
                         <td colSpan={2} className="py-3 px-3 text-center text-xs uppercase tracking-wider text-slate-400">
-                          Overall Score
+                          Total
                         </td>
                         {players.map((_, pIdx) => {
                           const totalScore = rounds.reduce((sum, r) => sum + r.playerScores[pIdx].score, 0);
@@ -1010,50 +1131,57 @@
             </section>
           </main>
 
+          {/* COMPLETE RULES MODAL (Inside 3-line Menu) */}
           {showRulesModal && (
-            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative space-y-4">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <HelpCircle className="w-5 h-5 text-emerald-400" /> Complete Rulebook
-                </h3>
+            <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                    <HelpCircle className="w-5 h-5 text-emerald-400" /> Complete Game Rules
+                  </h3>
+                  <button
+                    onClick={() => setShowRulesModal(false)}
+                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
                 <div className="space-y-3 text-xs sm:text-sm text-slate-300 max-h-[70vh] overflow-y-auto pr-1">
-                  <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
-                    <h4 className="font-bold text-emerald-300 mb-1">1. Minimum Call: 2</h4>
-                    <p>Normal bids must be at least <strong>2</strong> (range 2 to 13).</p>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30">
-                    <h4 className="font-bold text-amber-300 mb-1 flex items-center gap-1.5">
-                      <EyeOff className="w-4 h-4" /> 2. Blind Call System (Before Seeing Cards)
-                    </h4>
+                  <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
+                    <h4 className="font-bold text-emerald-300 mb-1">1. Normal Call Range (Min 2)</h4>
                     <p className="leading-relaxed">
-                      A player can declare a <strong>Blind Call</strong> before looking at their dealt cards:
+                      Normal bids must be between <strong>2 and 13 tricks</strong>.
                     </p>
-                    <ul className="list-disc list-inside mt-1.5 space-y-1 text-slate-300">
-                      <li><strong>Minimum Blind Call:</strong> Must be at least <span className="text-amber-300 font-bold">5 tricks</span>.</li>
-                      <li><strong>If Obtained ≥ Call:</strong> Double points reward! Formula: <code className="text-amber-300">(Call × 2) + extra × 0.1</code>.</li>
-                      <li><strong>If Obtained &lt; Call:</strong> <strong>-5 points</strong> penalty flat.</li>
-                    </ul>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/30">
-                    <h4 className="font-bold text-rose-300 mb-1 flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4" /> 3. Overtrick Penalty (Condition: Obtained &gt; Call + 2)
-                    </h4>
-                    <p className="leading-relaxed">
-                      If a player captures more than 2 tricks above their call, their round is deemed blown and they receive a negative penalty of <span className="text-rose-400 font-bold">-Call</span> (or -5 if Blind).
-                    </p>
-                    <div className="mt-1.5 font-mono text-xs bg-slate-950 p-2 rounded text-rose-200">
-                      Example: Call 3, Won 6 (6 &gt; 3 + 2) ➔ -3.0 points [OT!]
+                    <div className="mt-1.5 font-mono text-xs bg-slate-950 p-2 rounded text-emerald-200">
+                      Win (Call ≤ Won ≤ Call + 2): Call + (Extra × 0.1)<br/>
+                      Fail (Won &lt; Call): -Call points
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
-                    <h4 className="font-bold text-teal-300 mb-1">4. Standard Successful Call</h4>
-                    <p>When <code className="text-emerald-300">Call ≤ Obtained ≤ Call + 2</code>:</p>
-                    <div className="mt-1 font-mono text-xs bg-slate-950 p-2 rounded text-emerald-200">
-                      Score = Call + (Obtained - Call) * 0.1
+                  <div className="p-3.5 rounded-xl bg-amber-950/30 border border-amber-500/30">
+                    <h4 className="font-bold text-amber-300 mb-1 flex items-center gap-1.5">
+                      <EyeOff className="w-4 h-4" /> 2. Blind Bid System (Min 5)
+                    </h4>
+                    <p className="leading-relaxed">
+                      Declared before seeing cards:
+                    </p>
+                    <ul className="list-disc list-inside mt-1.5 space-y-1 text-slate-300">
+                      <li><strong>Minimum Blind Bid:</strong> <span className="text-amber-300 font-bold">5 tricks</span>.</li>
+                      <li><strong>If Won (≥ Call):</strong> Double points! <code className="text-amber-300">(Call × 2) + Extra × 0.1</code>.</li>
+                      <li><strong>If Failed (&lt; Call):</strong> Flat <strong className="text-rose-400">-5.0 points</strong> penalty.</li>
+                    </ul>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-rose-950/30 border border-rose-500/30">
+                    <h4 className="font-bold text-rose-300 mb-1 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4" /> 3. Overtrick Penalty (&gt; Call + 2)
+                    </h4>
+                    <p className="leading-relaxed">
+                      Winning more than 2 extra tricks above your call blows the bid and results in a negative penalty of <strong className="text-rose-400">-Call</strong> (or <strong>-5</strong> if Blind).
+                    </p>
+                    <div className="mt-1.5 font-mono text-xs bg-slate-950 p-2 rounded text-rose-200">
+                      Example: Call 3, Won 6 (6 &gt; 3 + 2) ➔ -3.0 pts [OT!]
                     </div>
                   </div>
                 </div>
@@ -1065,17 +1193,106 @@
                   }}
                   className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition"
                 >
-                  Got it
+                  Close Rules
                 </button>
               </div>
             </div>
           )}
 
+          {/* PAST GAMES MATCH HISTORY MODAL (Inside 3-line Menu) */}
+          {showHistoryModal && (
+            <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                    <History className="w-5 h-5 text-amber-400" /> Match History
+                  </h3>
+                  <button
+                    onClick={() => setShowHistoryModal(false)}
+                    className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+                  {matchHistory.length === 0 ? (
+                    <div className="p-8 text-center bg-slate-950/60 rounded-xl border border-slate-800 text-slate-400 text-xs sm:text-sm">
+                      No past games saved yet. When you finish a match or start a new match from the menu, it will automatically appear here!
+                    </div>
+                  ) : (
+                    matchHistory.map((match) => (
+                      <div
+                        key={match.id}
+                        className="p-3.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                              <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                              <span>{match.date}</span>
+                              <span>•</span>
+                              <span>{match.totalRounds} Rounds</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <Crown className="w-4 h-4 text-amber-400" />
+                              <span className="font-bold text-sm text-emerald-400">
+                                {match.winner?.name}
+                              </span>
+                              <span className="text-xs font-mono text-slate-300">
+                                ({match.winner?.score > 0 ? `+${match.winner?.score.toFixed(1)}` : match.winner?.score.toFixed(1)})
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            onClick={() => handleDeleteHistoryItem(match.id)}
+                            className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 text-slate-500 hover:text-rose-400 transition"
+                            title="Delete match record"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-800/80">
+                          {match.standings.map((st, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between text-xs bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-800/60"
+                            >
+                              <span className="text-slate-300 truncate max-w-[95px]">
+                                {idx + 1}. {st.name}
+                              </span>
+                              <span className={`font-mono font-bold ${st.score >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {st.score > 0 ? `+${st.score.toFixed(1)}` : st.score.toFixed(1)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <button
+                  onClick={() => {
+                    playSound('click');
+                    setShowHistoryModal(false);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm transition"
+                >
+                  Close History
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* SETTINGS MODAL */}
           {showSettingsModal && (
-            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
               <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl relative space-y-4">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <Settings className="w-5 h-5 text-emerald-400" /> Game Settings
+                  <Settings className="w-5 h-5 text-emerald-400" /> Match Settings
                 </h3>
 
                 <div className="space-y-4">
@@ -1155,6 +1372,7 @@
             </div>
           )}
 
+          {/* EDIT ROUND MODAL */}
           {editingRoundIndex !== null && (
             <EditRoundModal
               round={rounds[editingRoundIndex]}
@@ -1215,7 +1433,7 @@
       };
 
       return (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative space-y-4">
             <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
               <Edit3 className="w-5 h-5 text-emerald-400" /> Edit Round {round.roundNumber}
@@ -1237,7 +1455,7 @@
                           : 'bg-slate-800 text-slate-400 border-slate-700'
                       }`}
                     >
-                      {bids[i].isBlind ? 'BLIND (Min 5)' : 'Blind?'}
+                      {bids[i].isBlind ? 'BLIND (5+)' : 'Blind?'}
                     </button>
                   </div>
 
