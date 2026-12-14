@@ -1,0 +1,6 @@
+{
+  "appId": "com.callbreak.pro",
+  "appName": "CallBreaker Pro",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
