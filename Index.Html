@@ -1,0 +1,1322 @@
+You can build your Call Break Pro Tracker .apk completely in the cloud using only a web browser and GitHub—no Node.js, Android Studio, or terminal needed on your device.
+You only need to create two files inside a new GitHub repository:
+ * index.html (your complete React app bundled into a single standalone file)
+ * .github/workflows/build-apk.yml (an automated GitHub Action that sets up Capacitor, builds the Android wrapper, and hands you the ready-to-install .apk file)
+Step 1: Create a New GitHub Repository
+ * Go to github.com, click + (top right) > New repository.
+ * Name it call-break-pro-apk, select Public or Private, check Add a README file, and click Create repository.
+Step 2: Create index.html (Your App File)
+ * Inside your new repository, click Add file > Create new file.
+ * Name the file index.html.
+ * Copy and paste this complete, standalone version of your Call Break Pro Tracker code (it loads React, Tailwind CSS, and all your Lucide icons automatically):
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Call Break Pro</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-950 text-slate-100">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // Lightweight Lucide Icon helper for standalone browser/APK builds
+    const Icon = ({ name, className = "w-4 h-4" }) => {
+      const ref = React.useRef(null);
+      useEffect(() => {
+        if (ref.current && window.lucide) {
+          ref.current.innerHTML = `<i data-lucide="${name}" class="${className}"></i>`;
+          window.lucide.createIcons({ root: ref.current });
+        }
+      }, [name, className]);
+      return <span ref={ref} className="inline-flex items-center justify-center shrink-0" />;
+    };
+
+    const Trophy = (p) => <Icon name="trophy" {...p} />;
+    const RotateCcw = (p) => <Icon name="rotate-ccw" {...p} />;
+    const HelpCircle = (p) => <Icon name="help-circle" {...p} />;
+    const AlertTriangle = (p) => <Icon name="alert-triangle" {...p} />;
+    const CheckCircle2 = (p) => <Icon name="check-circle-2" {...p} />;
+    const ChevronRight = (p) => <Icon name="chevron-right" {...p} />;
+    const ShieldAlert = (p) => <Icon name="shield-alert" {...p} />;
+    const Settings = (p) => <Icon name="settings" {...p} />;
+    const Layers = (p) => <Icon name="layers" {...p} />;
+    const EyeOff = (p) => <Icon name="eye-off" {...p} />;
+    const Volume2 = (p) => <Icon name="volume-2" {...p} />;
+    const VolumeX = (p) => <Icon name="volume-x" {...p} />;
+    const Edit3 = (p) => <Icon name="edit-3" {...p} />;
+    const Trash2 = (p) => <Icon name="trash-2" {...p} />;
+    const Crown = (p) => <Icon name="crown" {...p} />;
+
+    function App() {
+      const [players, setPlayers] = useState(['Player 1', 'Player 2', 'Player 3', 'Player 4']);
+      const [maxRounds, setMaxRounds] = useState(5);
+      const [soundEnabled, setSoundEnabled] = useState(true);
+
+      const [rounds, setRounds] = useState([]);
+      const [currentStep, setCurrentStep] = useState('bid');
+      const [dealerIndex, setDealerIndex] = useState(0);
+
+      const [pendingBids, setPendingBids] = useState([
+        { call: 2, isBlind: false },
+        { call: 2, isBlind: false },
+        { call: 2, isBlind: false },
+        { call: 2, isBlind: false },
+      ]);
+      const [pendingWon, setPendingWon] = useState([0, 0, 0, 0]);
+
+      const [editingRoundIndex, setEditingRoundIndex] = useState(null);
+      const [showRulesModal, setShowRulesModal] = useState(false);
+      const [showSettingsModal, setShowSettingsModal] = useState(false);
+      const [tempPlayerNames, setTempPlayerNames] = useState(['Player 1', 'Player 2', 'Player 3', 'Player 4']);
+      const [customMaxRounds, setCustomMaxRounds] = useState(5);
+      const [minNormalCall, setMinNormalCall] = useState(2);
+
+      const playSound = (type) => {
+        if (!soundEnabled) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+
+          const now = ctx.currentTime;
+          if (type === 'click') {
+            osc.frequency.setValueAtTime(600, now);
+            osc.frequency.exponentialRampToValueAtTime(300, now + 0.08);
+            gain.gain.setValueAtTime(0.12, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.start(now);
+            osc.stop(now + 0.08);
+          } else if (type === 'success') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(440, now);
+            osc.frequency.setValueAtTime(554.37, now + 0.1);
+            osc.frequency.setValueAtTime(659.25, now + 0.2);
+            gain.gain.setValueAtTime(0.18, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            osc.start(now);
+            osc.stop(now + 0.35);
+          } else if (type === 'penalty') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(260, now);
+            osc.frequency.linearRampToValueAtTime(140, now + 0.25);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+            osc.start(now);
+            osc.stop(now + 0.25);
+          }
+        } catch (e) {}
+      };
+
+      useEffect(() => {
+        try {
+          const saved = localStorage.getItem('callbreak_pro_v2');
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed.players) setPlayers(parsed.players);
+            if (parsed.maxRounds) setMaxRounds(parsed.maxRounds);
+            if (parsed.rounds) setRounds(parsed.rounds);
+            if (parsed.dealerIndex !== undefined) setDealerIndex(parsed.dealerIndex);
+            if (parsed.pendingBids) setPendingBids(parsed.pendingBids);
+            if (parsed.currentStep) setCurrentStep(parsed.currentStep);
+            if (parsed.minNormalCall) setMinNormalCall(parsed.minNormalCall);
+          }
+        } catch (e) {
+          console.error(e);
+        }
+      }, []);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem(
+            'callbreak_pro_v2',
+            JSON.stringify({
+              players,
+              maxRounds,
+              rounds,
+              dealerIndex,
+              pendingBids,
+              currentStep,
+              minNormalCall
+            })
+          );
+        } catch (e) {
+          console.error(e);
+        }
+      }, [players, maxRounds, rounds, dealerIndex, pendingBids, currentStep, minNormalCall]);
+
+      const calculateScore = (call, won, isBlind) => {
+        const c = Number(call);
+        const w = Number(won);
+
+        if (w < c) {
+          if (isBlind) {
+            return {
+              score: -5.0,
+              status: 'blind_fail',
+              badgeText: 'Blind Failed (-5)',
+              reason: `Failed blind bid of ${c} tricks`
+            };
+          }
+          return {
+            score: -c,
+            status: 'under_call',
+            badgeText: `Failed (-${c})`,
+            reason: `Did not make ${c} tricks`
+          };
+        }
+
+        if (w > c + 2) {
+          const penaltyScore = isBlind ? -5.0 : -c;
+          return {
+            score: penaltyScore,
+            status: 'overtrick_fail',
+            badgeText: `Overtrick Penalty (-${Math.abs(penaltyScore)})`,
+            reason: `Won ${w} > Call (${c}) + 2 [Blown Bid]`
+          };
+        }
+
+        const extra = w - c;
+        if (isBlind) {
+          const base = c * 2;
+          const total = Number((base + extra * 0.1).toFixed(1));
+          return {
+            score: total,
+            status: 'blind_success',
+            badgeText: `Blind 2x Win (+${total})`,
+            reason: `Blind bid ${c} achieved: 2×${c} + ${extra > 0 ? extra * 0.1 : 0}`
+          };
+        } else {
+          const total = Number((c + extra * 0.1).toFixed(1));
+          return {
+            score: total,
+            status: 'normal_success',
+            badgeText: `Success (+${total})`,
+            reason: extra > 0 ? `Made call + ${extra} bonus` : 'Exact call made'
+          };
+        }
+      };
+
+      const getTotalsAtRound = (roundIdx) => {
+        const totals = [0, 0, 0, 0];
+        for (let i = 0; i <= roundIdx; i++) {
+          if (!rounds[i]) continue;
+          rounds[i].playerScores.forEach((ps, pIdx) => {
+            totals[pIdx] = Number((totals[pIdx] + ps.score).toFixed(1));
+          });
+        }
+        return totals;
+      };
+
+      const leaderboard = useMemo(() => {
+        const totals = [0, 0, 0, 0];
+        const blindWins = [0, 0, 0, 0];
+        const overtrickHits = [0, 0, 0, 0];
+
+        rounds.forEach((r) => {
+          r.playerScores.forEach((ps, idx) => {
+            totals[idx] = Number((totals[idx] + ps.score).toFixed(1));
+            if (ps.status === 'blind_success') blindWins[idx]++;
+            if (ps.status === 'overtrick_fail') overtrickHits[idx]++;
+          });
+        });
+
+        return players.map((name, index) => ({
+          index,
+          name,
+          total: totals[index],
+          blindWins: blindWins[index],
+          overtrickHits: overtrickHits[index]
+        })).sort((a, b) => b.total - a.total);
+      }, [rounds, players]);
+
+      const totalCalls = pendingBids.reduce((sum, b) => sum + Number(b.call || 0), 0);
+      const totalWon = pendingWon.reduce((sum, w) => sum + Number(w || 0), 0);
+      const isTricksSumValid = totalWon === 13;
+
+      const handleToggleBlind = (pIdx) => {
+        playSound('click');
+        setPendingBids((prev) => {
+          const updated = [...prev];
+          const current = updated[pIdx];
+          const nextIsBlind = !current.isBlind;
+          let nextCall = current.call;
+          if (nextIsBlind && nextCall < 5) {
+            nextCall = 5;
+          } else if (!nextIsBlind && nextCall < minNormalCall) {
+            nextCall = minNormalCall;
+          }
+          updated[pIdx] = {
+            ...current,
+            isBlind: nextIsBlind,
+            call: nextCall,
+          };
+          return updated;
+        });
+      };
+
+      const handleCallChange = (pIdx, delta) => {
+        playSound('click');
+        setPendingBids((prev) => {
+          const updated = [...prev];
+          const cur = updated[pIdx];
+          const minAllowed = cur.isBlind ? 5 : minNormalCall;
+          const newCall = Math.min(13, Math.max(minAllowed, cur.call + delta));
+          updated[pIdx] = { ...cur, call: newCall };
+          return updated;
+        });
+      };
+
+      const handleLockBids = () => {
+        playSound('click');
+        setPendingWon(pendingBids.map((b) => b.call));
+        setCurrentStep('result');
+      };
+
+      const handleCompleteRound = () => {
+        const scores = players.map((_, i) => {
+          const bid = pendingBids[i];
+          const won = Number(pendingWon[i]);
+          const res = calculateScore(bid.call, won, bid.isBlind);
+          return {
+            call: bid.call,
+            won,
+            isBlind: bid.isBlind,
+            score: res.score,
+            status: res.status,
+            badgeText: res.badgeText,
+            reason: res.reason,
+          };
+        });
+
+        const hasAnyPenalty = scores.some((s) => s.score < 0);
+        if (hasAnyPenalty) {
+          playSound('penalty');
+        } else {
+          playSound('success');
+        }
+
+        const newRound = {
+          roundNumber: rounds.length + 1,
+          dealer: players[dealerIndex],
+          dealerIndex,
+          playerScores: scores,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+
+        setRounds([...rounds, newRound]);
+        setDealerIndex((prev) => (prev + 1) % 4);
+        setPendingBids([
+          { call: minNormalCall, isBlind: false },
+          { call: minNormalCall, isBlind: false },
+          { call: minNormalCall, isBlind: false },
+          { call: minNormalCall, isBlind: false },
+        ]);
+        setPendingWon([0, 0, 0, 0]);
+        setCurrentStep('bid');
+      };
+
+      const handleResetGame = () => {
+        if (rounds.length > 0 && !window.confirm("Start a brand new game? All current scores and rounds will be reset.")) {
+          return;
+        }
+        playSound('click');
+        setRounds([]);
+        setDealerIndex(0);
+        setPendingBids([
+          { call: minNormalCall, isBlind: false },
+          { call: minNormalCall, isBlind: false },
+          { call: minNormalCall, isBlind: false },
+          { call: minNormalCall, isBlind: false },
+        ]);
+        setPendingWon([0, 0, 0, 0]);
+        setCurrentStep('bid');
+      };
+
+      const handleDeleteRound = (index) => {
+        playSound('click');
+        const updated = rounds.filter((_, i) => i !== index).map((r, i) => ({
+          ...r,
+          roundNumber: i + 1,
+        }));
+        setRounds(updated);
+      };
+
+      const handleSaveEdit = (editedRound) => {
+        playSound('success');
+        const updated = [...rounds];
+        updated[editingRoundIndex] = editedRound;
+        setRounds(updated);
+        setEditingRoundIndex(null);
+      };
+
+      const isGameOver = rounds.length >= maxRounds;
+
+      return (
+        <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-emerald-950/40 text-slate-100 flex flex-col font-sans selection:bg-emerald-500 selection:text-white pb-14">
+          <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-emerald-900/40 px-4 py-3 sm:px-6 shadow-md">
+            <div className="max-w-6xl mx-auto flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950 ring-1 ring-emerald-400/40">
+                  <span className="text-xl font-black text-white">♠</span>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-lg sm:text-xl font-bold bg-gradient-to-r from-emerald-400 via-teal-200 to-emerald-100 bg-clip-text text-transparent">
+                      Call Break Pro
+                    </h1>
+                    <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                      Blind & Overtrick Rules
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 hidden sm:block">
+                    Min Call: <strong className="text-slate-300">2</strong> • Blind: <strong className="text-amber-300">Min 5 (2× or -5)</strong> • Overtrick: <strong className="text-rose-400">&gt; Call + 2 = -Call</strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <button
+                  onClick={() => {
+                    setSoundEnabled(!soundEnabled);
+                    playSound('click');
+                  }}
+                  className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition"
+                  title={soundEnabled ? "Mute SFX" : "Enable SFX"}
+                >
+                  {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+                </button>
+                <button
+                  onClick={() => {
+                    playSound('click');
+                    setShowRulesModal(true);
+                  }}
+                  className="p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1.5 text-xs font-semibold transition"
+                >
+                  <HelpCircle className="w-4 h-4 text-teal-400" />
+                  <span className="hidden md:inline">Rules</span>
+                </button>
+                <button
+                  onClick={() => {
+                    playSound('click');
+                    setTempPlayerNames([...players]);
+                    setCustomMaxRounds(maxRounds);
+                    setShowSettingsModal(true);
+                  }}
+                  className="p-2 sm:px-3 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1.5 text-xs font-semibold transition"
+                >
+                  <Settings className="w-4 h-4 text-emerald-400" />
+                  <span className="hidden md:inline">Settings</span>
+                </button>
+                <button
+                  onClick={handleResetGame}
+                  className="p-2 sm:px-3 sm:py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/40 flex items-center gap-1.5 text-xs font-semibold transition"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span className="hidden md:inline">New Match</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-6 flex-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="bg-slate-900/70 border border-emerald-500/20 rounded-xl p-2.5 flex items-center gap-2.5">
+                <span className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold text-xs shrink-0 border border-emerald-500/30">
+                  ≥2
+                </span>
+                <div>
+                  <p className="font-semibold text-slate-200">Normal Call Range</p>
+                  <p className="text-slate-400 text-[11px]">Minimum bid is 2 tricks (up to 13)</p>
+                </div>
+              </div>
+
+              <div className="bg-slate-900/70 border border-amber-500/30 rounded-xl p-2.5 flex items-center gap-2.5">
+                <span className="h-7 w-7 rounded-lg bg-amber-500/10 text-amber-300 flex items-center justify-center font-bold text-xs shrink-0 border border-amber-500/30">
+                  <EyeOff className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="font-semibold text-amber-200">Blind Bid System (Min 5)</p>
+                  <p className="text-slate-400 text-[11px]">Double points if won; <strong>-5 pts</strong> if failed</p>
+                </div>
+              </div>
+
+              <div className="bg-slate-900/70 border border-rose-500/30 rounded-xl p-2.5 flex items-center gap-2.5">
+                <span className="h-7 w-7 rounded-lg bg-rose-500/10 text-rose-400 flex items-center justify-center font-bold text-xs shrink-0 border border-rose-500/30">
+                  <ShieldAlert className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="font-semibold text-rose-200">Overtrick Penalty</p>
+                  <p className="text-slate-400 text-[11px]">Obtained &gt; Call + 2 becomes negative (-Call)</p>
+                </div>
+              </div>
+            </div>
+
+            <section>
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-400" />
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Match Standings (Round {rounds.length} / {maxRounds})
+                  </h2>
+                </div>
+                <div className="text-xs text-slate-400 flex items-center gap-1.5">
+                  <span>Current Dealer:</span>
+                  <span className="font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-700/50 px-2 py-0.5 rounded-full">
+                    👑 {players[dealerIndex]}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {leaderboard.map((item, rank) => {
+                  const rankStyles = [
+                    'from-amber-500/25 via-amber-900/10 to-slate-900 border-amber-500/50 text-amber-300 ring-1 ring-amber-500/20',
+                    'from-slate-400/20 via-slate-800/10 to-slate-900 border-slate-400/40 text-slate-200',
+                    'from-orange-700/25 via-slate-900 to-slate-900 border-orange-600/40 text-orange-300',
+                    'from-slate-800/40 to-slate-900/60 border-slate-800 text-slate-400',
+                  ];
+
+                  const isFirst = rank === 0;
+
+                  return (
+                    <div
+                      key={item.index}
+                      className={`relative p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b ${rankStyles[rank]} border backdrop-blur-sm transition-all hover:scale-[1.01]`}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-700">
+                              {rank === 0 ? '👑 1st Place' : rank === 1 ? '2nd' : rank === 2 ? '3rd' : '4th'}
+                            </span>
+                            {item.index === dealerIndex && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                DEALER
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="font-bold text-base sm:text-lg text-white mt-1.5 truncate max-w-[125px]">
+                            {item.name}
+                          </h3>
+                        </div>
+                        {isFirst && <Crown className="w-5 h-5 text-amber-400 shrink-0" />}
+                      </div>
+
+                      <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex items-baseline justify-between">
+                        <div className="flex flex-col text-[10px] text-slate-400">
+                          <span>Score</span>
+                          {item.blindWins > 0 && (
+                            <span className="text-amber-400 font-medium">⚡ {item.blindWins} Blind 2x</span>
+                          )}
+                        </div>
+                        <span
+                          className={`text-2xl font-black font-mono tracking-tight ${
+                            item.total >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {item.total > 0 ? `+${item.total.toFixed(1)}` : item.total.toFixed(1)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {!isGameOver ? (
+              <section className="bg-slate-900/90 border border-emerald-800/40 rounded-2xl p-4 sm:p-6 shadow-xl relative overflow-hidden backdrop-blur-sm">
+                <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-500" />
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-800">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                        Round {rounds.length + 1} of {maxRounds}
+                      </span>
+                      <span className="text-xs text-slate-500">•</span>
+                      <span className="text-xs text-slate-300">
+                        Dealer: <strong className="text-emerald-300">{players[dealerIndex]}</strong>
+                      </span>
+                    </div>
+                    <h2 className="text-lg font-bold text-white flex items-center gap-2 mt-0.5">
+                      {currentStep === 'bid' ? (
+                        <>Step 1: Declare Bids (Normal or Blind)</>
+                      ) : (
+                        <>Step 2: Enter Tricks Won (Obtained)</>
+                      )}
+                    </h2>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
+                    <button
+                      onClick={() => {
+                        playSound('click');
+                        setCurrentStep('bid');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl font-bold text-xs transition border flex items-center gap-1.5 ${
+                        currentStep === 'bid'
+                          ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      1. Call Declaration ({totalCalls} bids)
+                    </button>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+                    <button
+                      onClick={() => {
+                        if (currentStep === 'bid') handleLockBids();
+                      }}
+                      className={`px-3 py-1.5 rounded-xl font-bold text-xs transition border flex items-center gap-1.5 ${
+                        currentStep === 'result'
+                          ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      2. Tricks Won ({totalWon}/13)
+                    </button>
+                  </div>
+                </div>
+
+                {currentStep === 'bid' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      {players.map((pName, pIdx) => {
+                        const bid = pendingBids[pIdx];
+                        const isDealer = pIdx === dealerIndex;
+
+                        return (
+                          <div
+                            key={pIdx}
+                            className={`bg-slate-950/80 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
+                              bid.isBlind 
+                                ? 'border-amber-500/60 ring-1 ring-amber-500/20 bg-amber-950/10' 
+                                : 'border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-1 mb-3">
+                              <div className="truncate">
+                                <span className="font-bold text-slate-200 text-sm block truncate">
+                                  {pName}
+                                </span>
+                                {isDealer && (
+                                  <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                                    👑 Dealer
+                                  </span>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBlind(pIdx)}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border ${
+                                  bid.isBlind
+                                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm shadow-amber-500/30'
+                                    : 'bg-slate-800 hover:bg-slate-700 text-slate-400 border-slate-700 hover:text-slate-200'
+                                }`}
+                              >
+                                <EyeOff className="w-3.5 h-3.5" />
+                                {bid.isBlind ? 'BLIND (Min 5)' : 'Blind?'}
+                              </button>
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+                                <span>Call (Bid)</span>
+                                <span className="font-mono text-slate-300">
+                                  {bid.isBlind ? 'Min: 5' : `Min: ${minNormalCall}`}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCallChange(pIdx, -1)}
+                                  disabled={bid.call <= (bid.isBlind ? 5 : minNormalCall)}
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                >
+                                  -
+                                </button>
+                                <div className="flex flex-col items-center">
+                                  <span className="font-mono font-black text-2xl text-emerald-400">
+                                    {bid.call}
+                                  </span>
+                                  {bid.isBlind && (
+                                    <span className="text-[9px] text-amber-300 uppercase tracking-wider font-bold">
+                                      2× OR -5
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCallChange(pIdx, 1)}
+                                  disabled={bid.call >= 13}
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 text-[11px] text-slate-400 bg-slate-900/60 rounded-lg p-1.5 text-center border border-slate-800/60">
+                              Safe window: <strong className="text-slate-300">{bid.call} to {bid.call + 2}</strong>
+                              <span className="text-[10px] text-rose-400 block mt-0.5">&gt; {bid.call + 2} tricks = Penalty</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+                      <div className="text-xs text-slate-400">
+                        Total Calls: <strong className="text-white font-mono text-sm">{totalCalls}</strong> tricks bid across the table.
+                      </div>
+                      <button
+                        onClick={handleLockBids}
+                        className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition"
+                      >
+                        Lock Calls & Record Tricks <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {currentStep === 'result' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      {players.map((pName, pIdx) => {
+                        const bid = pendingBids[pIdx];
+                        const won = pendingWon[pIdx];
+                        const preview = calculateScore(bid.call, won, bid.isBlind);
+
+                        return (
+                          <div
+                            key={pIdx}
+                            className={`bg-slate-950/80 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
+                              preview.status === 'blind_success'
+                                ? 'border-amber-500/60 bg-amber-950/20'
+                                : preview.status === 'overtrick_fail'
+                                ? 'border-rose-600/60 bg-rose-950/20'
+                                : preview.status.includes('fail') || preview.status.includes('under')
+                                ? 'border-red-800/60 bg-red-950/20'
+                                : 'border-emerald-600/40 bg-emerald-950/10'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="font-bold text-slate-200 text-sm truncate">{pName}</span>
+                              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold border ${
+                                bid.isBlind
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                  : 'bg-slate-800 text-slate-300 border-slate-700'
+                              }`}>
+                                {bid.isBlind ? `Blind Call: ${bid.call}` : `Call: ${bid.call}`}
+                              </span>
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] text-slate-400 mb-1 block">Tricks Won (Obtained)</label>
+                              <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playSound('click');
+                                    setPendingWon((prev) => {
+                                      const copy = [...prev];
+                                      copy[pIdx] = Math.max(0, copy[pIdx] - 1);
+                                      return copy;
+                                    });
+                                  }}
+                                  disabled={won <= 0}
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                >
+                                  -
+                                </button>
+                                <span className="font-mono font-black text-2xl text-teal-300">
+                                  {won}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playSound('click');
+                                    setPendingWon((prev) => {
+                                      const copy = [...prev];
+                                      copy[pIdx] = Math.min(13, copy[pIdx] + 1);
+                                      return copy;
+                                    });
+                                  }}
+                                  disabled={won >= 13}
+                                  className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-slate-800 font-black text-slate-200 transition"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 pt-2.5 border-t border-slate-800/80">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] text-slate-400 font-medium">Round Score:</span>
+                                <span
+                                  className={`text-base font-black font-mono ${
+                                    preview.score >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                  }`}
+                                >
+                                  {preview.score > 0 ? `+${preview.score}` : preview.score}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex items-center justify-center">
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-md text-center block w-full truncate ${
+                                    preview.status === 'blind_success'
+                                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                      : preview.status === 'overtrick_fail'
+                                      ? 'bg-rose-950 text-rose-300 border border-rose-600'
+                                      : preview.status.includes('fail')
+                                      ? 'bg-red-950/70 text-red-400 border border-red-800'
+                                      : 'bg-emerald-950 text-emerald-300 border border-emerald-700/60'
+                                  }`}
+                                >
+                                  {preview.badgeText}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      className={`p-3 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 transition ${
+                        isTricksSumValid
+                          ? 'bg-emerald-950/30 border-emerald-500/40'
+                          : 'bg-amber-950/30 border-amber-500/40'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {isTricksSumValid ? (
+                          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                        )}
+                        <div className="text-xs text-slate-300">
+                          Total tricks: <strong className={isTricksSumValid ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>{totalWon} / 13</strong>
+                          {!isTricksSumValid && (
+                            <span className="text-amber-300 ml-1.5 font-medium">
+                              ({13 - totalWon > 0 ? `need ${13 - totalWon} more` : `${totalWon - 13} extra tricks`})
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => {
+                          playSound('click');
+                          setCurrentStep('bid');
+                        }}
+                        className="text-xs text-slate-400 hover:text-slate-200 underline"
+                      >
+                        Adjust Bids / Blind calls
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-2">
+                      <button
+                        onClick={() => {
+                          playSound('click');
+                          setCurrentStep('bid');
+                        }}
+                        className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition"
+                      >
+                        Back to Bids
+                      </button>
+                      <button
+                        onClick={handleCompleteRound}
+                        className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition"
+                      >
+                        Save Round {rounds.length + 1} Result
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            ) : (
+              <div className="bg-gradient-to-r from-emerald-950/80 via-slate-900 to-amber-950/80 border border-emerald-500/40 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-2xl">
+                <Trophy className="w-12 h-12 text-amber-400 mx-auto animate-bounce" />
+                <h2 className="text-2xl font-black text-white">Match Finished!</h2>
+                <p className="text-slate-300 text-sm max-w-md mx-auto">
+                  Champion: <span className="font-bold text-emerald-400 text-lg">{leaderboard[0]?.name}</span> with{' '}
+                  <strong className="text-white font-mono">{leaderboard[0]?.total.toFixed(1)}</strong> points!
+                </p>
+                <div className="pt-2 flex flex-wrap justify-center gap-3">
+                  <button
+                    onClick={handleResetGame}
+                    className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-950"
+                  >
+                    Start New Match
+                  </button>
+                  <button
+                    onClick={() => {
+                      playSound('click');
+                      setMaxRounds((prev) => prev + 2);
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition border border-slate-700"
+                  >
+                    Add 2 Extra Rounds
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <section className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-xl backdrop-blur-sm">
+              <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-emerald-400" />
+                  <h3 className="font-bold text-slate-200 text-sm">Official Match Ledger</h3>
+                </div>
+                <span className="text-xs text-slate-400 font-mono">
+                  {rounds.length} / {maxRounds} Rounds Recorded
+                </span>
+              </div>
+
+              {rounds.length === 0 ? (
+                <div className="p-10 text-center text-slate-500 text-sm">
+                  No rounds recorded yet. Set bids above and tap "Lock Calls" to begin!
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[700px]">
+                    <thead>
+                      <tr className="bg-slate-950/70 border-b border-slate-800 text-slate-400 font-semibold">
+                        <th className="py-3 px-3 text-center w-16">R#</th>
+                        <th className="py-3 px-2 text-center w-20">Dealer</th>
+                        {players.map((pName, pIdx) => (
+                          <th key={pIdx} className="py-3 px-3 border-l border-slate-800/60">
+                            <div className="font-bold text-slate-200 truncate">{pName}</div>
+                            <div className="text-[10px] text-slate-500 font-normal">Call / Won ➔ Rnd (Total)</div>
+                          </th>
+                        ))}
+                        <th className="py-3 px-3 text-center w-20 border-l border-slate-800/60">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {rounds.map((round, rIdx) => {
+                        const cumulativeScores = getTotalsAtRound(rIdx);
+
+                        return (
+                          <tr key={rIdx} className="hover:bg-slate-800/30 transition">
+                            <td className="py-3 px-3 text-center font-bold text-slate-400 font-mono">
+                              R{round.roundNumber}
+                            </td>
+                            <td className="py-3 px-2 text-center font-semibold text-emerald-400/90 text-xs truncate max-w-[80px]">
+                              {round.dealer || players[rIdx % 4]}
+                            </td>
+                            {round.playerScores.map((scoreObj, pIdx) => {
+                              const isNegative = scoreObj.score < 0;
+                              const isOvertrick = scoreObj.status === 'overtrick_fail';
+                              const isBlindSuccess = scoreObj.status === 'blind_success';
+
+                              return (
+                                <td key={pIdx} className="py-3 px-3 border-l border-slate-800/50">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <div className="text-xs font-mono text-slate-400">
+                                      <span className="text-slate-300 font-semibold">
+                                        {scoreObj.call}
+                                        {scoreObj.isBlind && <span className="text-amber-400 ml-0.5" title="Blind Call">⚡B</span>}
+                                      </span>
+                                      {' / '}
+                                      <span className="text-teal-300 font-bold">{scoreObj.won}</span>
+                                    </div>
+
+                                    <div className="flex flex-col items-end">
+                                      <div className="flex items-center gap-1">
+                                        <span
+                                          className={`font-mono font-bold text-xs px-1.5 py-0.5 rounded ${
+                                            isBlindSuccess
+                                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                              : isOvertrick
+                                              ? 'bg-rose-950 text-rose-300 border border-rose-700'
+                                              : isNegative
+                                              ? 'bg-red-950/60 text-red-400 border border-red-900/50'
+                                              : 'bg-emerald-950 text-emerald-300 border border-emerald-800/50'
+                                          }`}
+                                        >
+                                          {scoreObj.score > 0 ? `+${scoreObj.score}` : scoreObj.score}
+                                        </span>
+                                        {isOvertrick && (
+                                          <span className="text-[8px] bg-rose-600 text-white px-1 py-0.5 rounded font-black uppercase">
+                                            OT!
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                        Cum: <strong className={cumulativeScores[pIdx] >= 0 ? 'text-slate-200' : 'text-rose-400'}>
+                                          {cumulativeScores[pIdx].toFixed(1)}
+                                        </strong>
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
+                              );
+                            })}
+                            <td className="py-3 px-3 text-center border-l border-slate-800/50">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  onClick={() => {
+                                    playSound('click');
+                                    setEditingRoundIndex(rIdx);
+                                  }}
+                                  className="p-1 hover:bg-slate-700 rounded text-slate-400 hover:text-slate-200 transition"
+                                  title="Edit round"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteRound(rIdx)}
+                                  className="p-1 hover:bg-rose-950 rounded text-rose-400 hover:text-rose-200 transition"
+                                  title="Delete round"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-950 border-t-2 border-slate-800 font-bold">
+                        <td colSpan={2} className="py-3 px-3 text-center text-xs uppercase tracking-wider text-slate-400">
+                          Overall Score
+                        </td>
+                        {players.map((_, pIdx) => {
+                          const totalScore = rounds.reduce((sum, r) => sum + r.playerScores[pIdx].score, 0);
+                          return (
+                            <td key={pIdx} className="py-3 px-3 border-l border-slate-800/80">
+                              <span
+                                className={`text-sm sm:text-base font-mono font-black ${
+                                  totalScore >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                }`}
+                              >
+                                {totalScore > 0 ? `+${totalScore.toFixed(1)}` : totalScore.toFixed(1)}
+                              </span>
+                            </td>
+                          );
+                        })}
+                        <td className="border-l border-slate-800/80"></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+            </section>
+          </main>
+
+          {showRulesModal && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative space-y-4">
+                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <HelpCircle className="w-5 h-5 text-emerald-400" /> Complete Rulebook
+                </h3>
+
+                <div className="space-y-3 text-xs sm:text-sm text-slate-300 max-h-[70vh] overflow-y-auto pr-1">
+                  <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+                    <h4 className="font-bold text-emerald-300 mb-1">1. Minimum Call: 2</h4>
+                    <p>Normal bids must be at least <strong>2</strong> (range 2 to 13).</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30">
+                    <h4 className="font-bold text-amber-300 mb-1 flex items-center gap-1.5">
+                      <EyeOff className="w-4 h-4" /> 2. Blind Call System (Before Seeing Cards)
+                    </h4>
+                    <p className="leading-relaxed">
+                      A player can declare a <strong>Blind Call</strong> before looking at their dealt cards:
+                    </p>
+                    <ul className="list-disc list-inside mt-1.5 space-y-1 text-slate-300">
+                      <li><strong>Minimum Blind Call:</strong> Must be at least <span className="text-amber-300 font-bold">5 tricks</span>.</li>
+                      <li><strong>If Obtained ≥ Call:</strong> Double points reward! Formula: <code className="text-amber-300">(Call × 2) + extra × 0.1</code>.</li>
+                      <li><strong>If Obtained &lt; Call:</strong> <strong>-5 points</strong> penalty flat.</li>
+                    </ul>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-500/30">
+                    <h4 className="font-bold text-rose-300 mb-1 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4" /> 3. Overtrick Penalty (Condition: Obtained &gt; Call + 2)
+                    </h4>
+                    <p className="leading-relaxed">
+                      If a player captures more than 2 tricks above their call, their round is deemed blown and they receive a negative penalty of <span className="text-rose-400 font-bold">-Call</span> (or -5 if Blind).
+                    </p>
+                    <div className="mt-1.5 font-mono text-xs bg-slate-950 p-2 rounded text-rose-200">
+                      Example: Call 3, Won 6 (6 &gt; 3 + 2) ➔ -3.0 points [OT!]
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
+                    <h4 className="font-bold text-teal-300 mb-1">4. Standard Successful Call</h4>
+                    <p>When <code className="text-emerald-300">Call ≤ Obtained ≤ Call + 2</code>:</p>
+                    <div className="mt-1 font-mono text-xs bg-slate-950 p-2 rounded text-emerald-200">
+                      Score = Call + (Obtained - Call) * 0.1
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => {
+                    playSound('click');
+                    setShowRulesModal(false);
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition"
+                >
+                  Got it
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showSettingsModal && (
+            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl relative space-y-4">
+                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <Settings className="w-5 h-5 text-emerald-400" /> Game Settings
+                </h3>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Total Rounds in Match</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="20"
+                      value={customMaxRounds}
+                      onChange={(e) => setCustomMaxRounds(Math.max(1, parseInt(e.target.value) || 1))}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">Minimum Normal Bid</label>
+                    <div className="flex gap-2">
+                      {[1, 2].map((val) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => setMinNormalCall(val)}
+                          className={`flex-1 py-1.5 rounded-xl text-xs font-bold border transition ${
+                            minNormalCall === val
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                              : 'bg-slate-950 text-slate-400 border-slate-700'
+                          }`}
+                        >
+                          Min {val} {val === 2 ? '(Standard)' : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-slate-300 block">Player Names</label>
+                    {tempPlayerNames.map((name, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <span className="text-xs font-mono text-slate-500 w-6">P{i + 1}</span>
+                        <input
+                          type="text"
+                          value={name}
+                          maxLength={18}
+                          onChange={(e) => {
+                            const copy = [...tempPlayerNames];
+                            copy[i] = e.target.value;
+                            setTempPlayerNames(copy);
+                          }}
+                          className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    onClick={() => setShowSettingsModal(false)}
+                    className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      playSound('success');
+                      setPlayers(tempPlayerNames.map((n, i) => n.trim() || `Player ${i + 1}`));
+                      setMaxRounds(customMaxRounds);
+                      setShowSettingsModal(false);
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition"
+                  >
+                    Save Settings
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {editingRoundIndex !== null && (
+            <EditRoundModal
+              round={rounds[editingRoundIndex]}
+              players={players}
+              minNormalCall={minNormalCall}
+              onSave={handleSaveEdit}
+              onCancel={() => setEditingRoundIndex(null)}
+              calculateScore={calculateScore}
+            />
+          )}
+        </div>
+      );
+    }
+
+    function EditRoundModal({ round, players, minNormalCall, onSave, onCancel, calculateScore }) {
+      const [bids, setBids] = useState(
+        round.playerScores.map((ps) => ({
+          call: ps.call,
+          isBlind: Boolean(ps.isBlind),
+        }))
+      );
+      const [wons, setWons] = useState(round.playerScores.map((ps) => ps.won));
+
+      const totalWon = wons.reduce((sum, v) => sum + Number(v || 0), 0);
+
+      const handleToggleBlind = (i) => {
+        setBids((prev) => {
+          const copy = [...prev];
+          const cur = copy[i];
+          const nextIsBlind = !cur.isBlind;
+          let nextCall = cur.call;
+          if (nextIsBlind && nextCall < 5) nextCall = 5;
+          copy[i] = { ...cur, isBlind: nextIsBlind, call: nextCall };
+          return copy;
+        });
+      };
+
+      const handleSave = () => {
+        const updatedPlayerScores = players.map((_, i) => {
+          const bid = bids[i];
+          const w = Number(wons[i]);
+          const res = calculateScore(bid.call, w, bid.isBlind);
+          return {
+            call: bid.call,
+            won: w,
+            isBlind: bid.isBlind,
+            score: res.score,
+            status: res.status,
+            badgeText: res.badgeText,
+            reason: res.reason,
+          };
+        });
+
+        onSave({
+          ...round,
+          playerScores: updatedPlayerScores,
+        });
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative space-y-4">
+            <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <Edit3 className="w-5 h-5 text-emerald-400" /> Edit Round {round.roundNumber}
+            </h3>
+
+            <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+              {players.map((pName, i) => (
+                <div key={i} className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-xs sm:text-sm text-slate-200 truncate w-24">
+                      {pName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleBlind(i)}
+                      className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
+                        bids[i].isBlind
+                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          : 'bg-slate-800 text-slate-400 border-slate-700'
+                      }`}
+                    >
+                      {bids[i].isBlind ? 'BLIND (Min 5)' : 'Blind?'}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-slate-400">Call:</span>
+                      <input
+                        type="number"
+                        min={bids[i].isBlind ? 5 : minNormalCall}
+                        max={13}
+                        value={bids[i].call}
+                        onChange={(e) => {
+                          const copy = [...bids];
+                          const minAllowed = copy[i].isBlind ? 5 : minNormalCall;
+                          copy[i].call = Math.max(minAllowed, Math.min(13, parseInt(e.target.value) || minAllowed));
+                          setBids(copy);
+                        }}
+                        className="w-11 text-center bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-xs font-bold text-emerald-400"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] text-slate-400">Won:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={13}
+                        value={wons[i]}
+                        onChange={(e) => {
+                          const copy = [...wons];
+                          copy[i] = Math.max(0, Math.min(13, parseInt(e.target.value) || 0));
+                          setWons(copy);
+                        }}
+                        className="w-11 text-center bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-xs font-bold text-teal-300"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="text-xs text-slate-400 flex items-center justify-between">
+              <span>
+                Total tricks: <strong className={totalWon === 13 ? 'text-emerald-400' : 'text-amber-400'}>{totalWon} / 13</strong>
+              </span>
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={onCancel}
+                className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSave}
+                className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition"
+              >
+                Save Updates
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
